@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>CAD類似形状検索</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="m20 4 14 8v16l-14 8-14-8V12l14-8Z M6 12l14 8 14-8 M20 20v16 M13 8l14 8v16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span>CAD類似形状検索</span></div>
+      <div class="dataset"><span></span><strong id="dataset-label">ローカルカタログ</strong><span id="catalog-count"></span></div>
+    </div>
+  </header>
+
+  <main class="frame">
+    <div class="intro">
+      <h1>類似部品を探す</h1>
+      <p>登録済みの部品やSTEPファイルから、形状の近い部品を検索できます。</p>
+    </div>
+
+    <div class="search-grid">
+      <section class="card search-card" aria-labelledby="search-title">
+        <div class="card-head"><h2 id="search-title">検索条件</h2></div>
+        <form id="search-form">
+          <div class="mode-control" role="tablist" aria-label="検索元">
+            <button type="button" role="tab" id="part-tab" aria-controls="part-mode" aria-selected="true" data-mode="part">登録済み部品</button>
+            <button type="button" role="tab" id="step-tab" aria-controls="step-mode" aria-selected="false" data-mode="step">STEPファイル</button>
+          </div>
+          <div id="part-mode" role="tabpanel" aria-labelledby="part-tab"><label for="part-select">部品番号・版</label><select id="part-select" required><option value="">読み込み中…</option></select></div>
+          <div id="step-mode" role="tabpanel" aria-labelledby="step-tab" hidden><label for="step-file">検索用STEP</label><input id="step-file" type="file" accept=".step,.stp" disabled><small>単一ソリッドの .step / .stp、最大25 MiB</small></div>
+          <div class="form-row">
+            <div><label for="material">材質</label><select id="material"><option value="">すべての材質</option></select></div>
+            <div><label for="ranking">比較方法</label><select id="ranking"><option value="combined">D2 + B-Rep</option><option value="d2">D2のみ</option><option value="brep">B-Repのみ</option><option value="attributes">材質・寸法</option><option value="reranked">D2上位100件を再順位付け</option></select></div>
+          </div>
+          <details><summary>体積・代表長で絞り込む</summary>
+            <div class="ranges">
+              <fieldset><legend>体積（mm³）</legend><input id="volume_min" aria-label="体積の最小値" type="number" step="any" min="0" placeholder="最小"><span>–</span><input id="volume_max" aria-label="体積の最大値" type="number" step="any" min="0" placeholder="最大"></fieldset>
+              <fieldset><legend>代表長（mm）</legend><input id="scale_min" aria-label="代表長の最小値" type="number" step="any" min="0" placeholder="最小"><span>–</span><input id="scale_max" aria-label="代表長の最大値" type="number" step="any" min="0" placeholder="最大"></fieldset>
+            </div>
+          </details>
+          <button type="submit" class="search-button" id="search-button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg>類似部品を検索</button>
+          <p class="error" id="error" role="alert" hidden></p>
+        </form>
+      </section>
+
+      <section class="card query-card" aria-labelledby="query-title">
+        <div class="card-head"><h2 id="query-title">検索元の形状</h2><button class="ghost" id="reset-query" type="button" hidden>視点を戻す</button></div>
+        <div class="model-stage">
+          <canvas id="query-canvas" aria-label="検索元の3Dモデル" tabindex="0"></canvas>
+          <p class="model-message" id="query-message">検索すると、ここに検索元の形状が表示されます。</p>
+          <svg class="axis" viewBox="0 0 64 54" aria-hidden="true" style="visibility:hidden"><line x1="32" y1="27" stroke="#efaa82"/><line x1="32" y1="27" stroke="#88baff"/><line x1="32" y1="27" stroke="#7cc8b2"/><circle cx="32" cy="27" r="2" fill="#dbe8f6"/><text fill="#efaa82">X</text><text fill="#88baff">Y</text><text fill="#7cc8b2">Z</text></svg>
+          <span class="model-controls">ドラッグで回転 · ホイールで拡大</span>
+        </div>
+        <div class="query-info"><div><strong id="query-id">—</strong><span id="query-desc"></span></div><dl><div><dt>体積</dt><dd id="query-volume">—</dd></div><div><dt>代表長</dt><dd id="query-scale">—</dd></div></dl></div>
+      </section>
+    </div>
+
+    <section class="results" aria-labelledby="results-title">
+      <div class="results-head">
+        <div><h2 id="results-title">検索結果</h2><p id="result-count" role="status" aria-live="polite" aria-atomic="true">検索すると候補が表示されます。</p></div>
+        <div class="score-note" id="result-note" hidden>スコアが小さい順</div>
+      </div>
+      <div class="result-grid" id="result-grid" hidden>
+        <div class="card table-wrap">
+          <table>
+            <thead><tr><th scope="col">順位</th><th scope="col">部品番号 / 名称</th><th scope="col">材質</th><th scope="col" class="number">スコア</th><th scope="col" class="number">体積差</th><th scope="col"><span class="visually-hidden">詳細</span></th></tr></thead>
+            <tbody id="result-rows"></tbody>
+          </table>
+        </div>
+        <aside class="card detail" aria-labelledby="detail-title">
+          <div class="card-head"><h2 id="detail-title">候補の詳細</h2><button class="ghost" id="reset-detail" type="button" hidden>視点を戻す</button></div>
+          <div class="model-stage detail-stage"><canvas id="detail-canvas" aria-label="選択した候補の3Dモデル" tabindex="0"></canvas><p class="model-message" id="detail-message" hidden></p><span class="model-controls">ドラッグで回転 · ホイールで拡大</span></div>
+          <div class="detail-body" id="detail-body"></div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <template id="row-template">
+    <tr>
+      <td class="rank number"></td>
+      <td class="part-cell"><button type="button" class="part-button"></button><span class="part-description"></span></td>
+      <td class="material"></td><td class="score number"></td><td class="volume-delta number"></td><td class="chevron" aria-hidden="true">›</td>
+    </tr>
+  </template>
+</body>
+</html>
